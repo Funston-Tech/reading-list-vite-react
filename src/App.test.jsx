@@ -1,33 +1,71 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App.jsx";
-import { STARTER_BOOKS, STORAGE_KEY } from "./books.js";
+import { listBooks, STARTER_BOOKS } from "./books.js";
+
+const api = vi.hoisted(() => ({ books: [], nextId: 1 }));
+
+vi.mock("./books.js", async (importOriginal) => {
+  const actual = await importOriginal();
+
+  return {
+    ...actual,
+    listBooks: vi.fn(async () => api.books.map((book) => ({ ...book }))),
+    createBook: vi.fn(async (details) => {
+      const book = { id: `test-book-${api.nextId++}`, ...details };
+      api.books.push(book);
+      return { ...book };
+    }),
+    updateBook: vi.fn(async (id, details) => {
+      const index = api.books.findIndex((book) => book.id === id);
+      if (index === -1) {
+        throw new Error("Book not found.");
+      }
+
+      api.books[index] = { ...api.books[index], ...details };
+      return { ...api.books[index] };
+    }),
+    deleteBook: vi.fn(async (id) => {
+      const index = api.books.findIndex((book) => book.id === id);
+      if (index === -1) {
+        throw new Error("Book not found.");
+      }
+
+      api.books.splice(index, 1);
+      return null;
+    }),
+  };
+});
 
 describe("reading list", () => {
   beforeEach(() => {
-    window.localStorage.clear();
+    api.books = STARTER_BOOKS.map((book) => ({ ...book }));
+    api.nextId = 1;
+    vi.clearAllMocks();
   });
 
-  it("seeds three books on the first visit without duplicating them later", () => {
+  it("loads three books on the first visit without duplicating them on reload", async () => {
     const firstVisit = render(<App />);
 
-    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(await screen.findAllByRole("listitem")).toHaveLength(3);
     for (const book of STARTER_BOOKS) {
       expect(screen.getByRole("listitem", { name: book.title })).toBeInTheDocument();
     }
-    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY))).toHaveLength(3);
+    expect(api.books).toHaveLength(3);
 
     firstVisit.unmount();
     render(<App />);
 
-    expect(screen.getAllByRole("listitem")).toHaveLength(3);
-    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY))).toHaveLength(3);
+    expect(await screen.findAllByRole("listitem")).toHaveLength(3);
+    expect(api.books).toHaveLength(3);
+    expect(listBooks).toHaveBeenCalledTimes(2);
   });
 
   it("saves a book through add, edit, status, delete, and reload round trips", async () => {
     const user = userEvent.setup();
     let view = render(<App />);
+    await screen.findAllByRole("listitem");
 
     await user.click(screen.getByRole("button", { name: "Add a book" }));
     let form = screen.getByRole("form", { name: "Add a book" });
@@ -36,12 +74,16 @@ describe("reading list", () => {
     await user.selectOptions(within(form).getByLabelText("Status"), "reading");
     await user.click(within(form).getByRole("button", { name: "Add book" }));
 
-    expect(screen.getByRole("listitem", { name: "A Field Guide to Rain" })).toBeInTheDocument();
-    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY))).toHaveLength(4);
+    expect(
+      await screen.findByRole("listitem", { name: "A Field Guide to Rain" }),
+    ).toBeInTheDocument();
+    expect(api.books).toHaveLength(4);
 
     view.unmount();
     view = render(<App />);
-    expect(screen.getByRole("listitem", { name: "A Field Guide to Rain" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("listitem", { name: "A Field Guide to Rain" }),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Edit A Field Guide to Rain" }));
     form = screen.getByRole("form", { name: "Edit book" });
@@ -51,16 +93,20 @@ describe("reading list", () => {
     await user.type(within(form).getByLabelText("Author"), "R. Hale");
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
 
+    expect(
+      await screen.findByRole("listitem", { name: "A Field Guide to Rainfall" }),
+    ).toBeInTheDocument();
     view.unmount();
     view = render(<App />);
-    let card = screen.getByRole("listitem", { name: "A Field Guide to Rainfall" });
+    let card = await screen.findByRole("listitem", { name: "A Field Guide to Rainfall" });
     expect(within(card).getByText("by R. Hale")).toBeInTheDocument();
     expect(within(card).getByLabelText("Status")).toHaveValue("reading");
 
     await user.selectOptions(within(card).getByLabelText("Status"), "finished");
+    await waitFor(() => expect(within(card).getByLabelText("Status")).toHaveValue("finished"));
     view.unmount();
     view = render(<App />);
-    card = screen.getByRole("listitem", { name: "A Field Guide to Rainfall" });
+    card = await screen.findByRole("listitem", { name: "A Field Guide to Rainfall" });
     expect(within(card).getByLabelText("Status")).toHaveValue("finished");
 
     const titles = [
@@ -69,23 +115,27 @@ describe("reading list", () => {
     ];
     for (const title of titles) {
       await user.click(screen.getByRole("button", { name: `Remove ${title}` }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: `Remove ${title}` })).not.toBeInTheDocument(),
+      );
     }
 
     expect(screen.getByText("Your list is empty")).toBeInTheDocument();
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBe("[]");
+    expect(api.books).toEqual([]);
 
     view.unmount();
     render(<App />);
 
-    expect(screen.getByText("Your list is empty")).toBeInTheDocument();
+    expect(await screen.findByText("Your list is empty")).toBeInTheDocument();
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
     expect(screen.getByText("0 books")).toBeInTheDocument();
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBe("[]");
+    expect(api.books).toEqual([]);
   });
 
   it("does not add a book with blank details", async () => {
     const user = userEvent.setup();
     render(<App />);
+    await screen.findAllByRole("listitem");
 
     await user.click(screen.getByRole("button", { name: "Add a book" }));
     const form = screen.getByRole("form", { name: "Add a book" });
@@ -95,5 +145,6 @@ describe("reading list", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Enter both a title and an author.");
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(api.books).toHaveLength(3);
   });
 });

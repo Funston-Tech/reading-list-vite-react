@@ -1,79 +1,51 @@
-export const STORAGE_KEY = "shelf.reading-list.v1";
+export {
+  AUTHOR_MAX_LENGTH,
+  STARTER_BOOKS,
+  STATUS_OPTIONS,
+  TITLE_MAX_LENGTH,
+} from "../shared/books.js";
 
-export const STATUS_OPTIONS = [
-  { value: "to-read", label: "To read" },
-  { value: "reading", label: "Reading" },
-  { value: "finished", label: "Finished" },
-];
+const API_BASE_URL = (import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
 
-export const STARTER_BOOKS = [
-  {
-    id: "starter-clockmakers-garden",
-    title: "The Clockmaker's Garden",
-    author: "Mara Ellison",
-    status: "to-read",
-  },
-  {
-    id: "starter-quiet-orbit",
-    title: "Notes from a Quiet Orbit",
-    author: "Theo Bennett",
-    status: "reading",
-  },
-  {
-    id: "starter-small-moments",
-    title: "A Map of Small Moments",
-    author: "Ines Rowan",
-    status: "finished",
-  },
-];
+async function request(path, options = {}) {
+  let response;
 
-const validStatuses = new Set(STATUS_OPTIONS.map((status) => status.value));
-
-function starterBooks() {
-  return STARTER_BOOKS.map((book) => ({ ...book }));
-}
-
-function isStoredBook(book) {
-  return (
-    book !== null &&
-    typeof book === "object" &&
-    typeof book.id === "string" &&
-    book.id.length > 0 &&
-    typeof book.title === "string" &&
-    book.title.trim().length > 0 &&
-    typeof book.author === "string" &&
-    book.author.trim().length > 0 &&
-    validStatuses.has(book.status)
-  );
-}
-
-export function loadBooks() {
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-
-    // A missing entry means this is the first visit. An empty array is a real,
-    // saved list and must stay empty.
-    if (saved === null) {
-      return starterBooks();
-    }
-
-    const books = JSON.parse(saved);
-    return Array.isArray(books) && books.every(isStoredBook)
-      ? books
-      : starterBooks();
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers: {
+        Accept: "application/json",
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+      },
+    });
   } catch {
-    return starterBooks();
-  }
-}
-
-export function saveBooks(books) {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(books));
-}
-
-export function createBookId() {
-  if (typeof window.crypto?.randomUUID === "function") {
-    return window.crypto.randomUUID();
+    throw new Error("Could not reach the reading-list API.");
   }
 
-  return `book-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const data = response.status === 204 ? null : await response.json().catch(() => null);
+
+  if (!response.ok) {
+    throw new Error(data?.error || `The reading-list API returned ${response.status}.`);
+  }
+
+  return data;
+}
+
+export function listBooks() {
+  return request("/books");
+}
+
+export function createBook(details) {
+  return request("/books", { method: "POST", body: JSON.stringify(details) });
+}
+
+export function updateBook(id, details) {
+  return request(`/books/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(details),
+  });
+}
+
+export function deleteBook(id) {
+  return request(`/books/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

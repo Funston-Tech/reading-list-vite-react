@@ -40,6 +40,13 @@ button {
   color: inherit;
 }
 
+button:disabled,
+input:disabled,
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
@@ -192,6 +199,16 @@ h1 {
   background: #f9e9e2;
   color: #793a2b;
   line-height: 1.5;
+}
+
+.storage-warning > p {
+  margin: 0;
+}
+
+.storage-warning > .text-button {
+  margin-top: 6px;
+  padding-left: 0;
+  color: inherit;
 }
 
 .book-form {

@@ -4,13 +4,20 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "concurrently --kill-others --names api,web \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:client": "vite",
+    "dev:server": "node --watch server/index.js",
     "build": "vite build",
+    "start": "node server/index.js",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "npm run test:client && npm run test:server",
+    "test:client": "vitest run",
+    "test:server": "vitest run --config vitest.server.config.js",
     "test:watch": "vitest"
   },
   "dependencies": {
+    "cors": "2.8.5",
+    "express": "5.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -19,6 +26,7 @@
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.13",
     "@vitejs/plugin-react": "6.3.0",
+    "concurrently": "9.2.5",
     "jsdom": "31.0.1",
     "vite": "8.4.0",
     "vitest": "5.1.2"
